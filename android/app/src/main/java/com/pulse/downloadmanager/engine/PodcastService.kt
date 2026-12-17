@@ -11,8 +11,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import androidx.media.app.NotificationCompat.MediaStyle
+import android.app.Notification.MediaStyle
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import coil.Coil
 import coil.request.CachePolicy
@@ -100,6 +101,7 @@ class PodcastService : Service() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun buildNotification(state: PlayingState): Notification {
         val title = state.title ?: getString(R.string.podcasts_title)
         val positionText = formatClock(state.positionMs / 1000)
@@ -111,14 +113,14 @@ class PodcastService : Service() {
         } else {
             getString(R.string.pause) + " · $positionText / $durationText"
         }
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(statusText)
             .setSubText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openAppIntent())
             .addAction(actionIntent(ACTION_SEEK_BACK, 1, android.R.drawable.ic_media_rew, "-30s"))
             .addAction(
@@ -131,9 +133,12 @@ class PodcastService : Service() {
             )
             .addAction(actionIntent(ACTION_SEEK_FORWARD, 3, android.R.drawable.ic_media_ff, "+30s"))
             .addAction(actionIntent(ACTION_STOP, 4, android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.stop)))
-        val token = mediaSession?.sessionCompatToken
         val style = MediaStyle().setShowActionsInCompactView(0, 1, 2)
-        if (token != null) style.setMediaSession(token)
+
+        mediaSession?.let { session ->
+            style.setMediaSession(session.platformToken)
+        }
+
         builder.setStyle(style)
         if (artworkForUrl == state.artworkUrl) {
             artworkBitmap?.let { builder.setLargeIcon(it) }
@@ -180,7 +185,7 @@ class PodcastService : Service() {
         }
     }
 
-    private fun actionIntent(action: String, requestCode: Int, icon: Int, label: String): NotificationCompat.Action {
+    private fun actionIntent(action: String, requestCode: Int, icon: Int, label: String): Notification.Action {
         val intent = Intent(this, PodcastService::class.java).setAction(action)
         val pending = PendingIntent.getService(
             this,
@@ -188,7 +193,7 @@ class PodcastService : Service() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Action.Builder(icon, label, pending).build()
+        return Notification.Action.Builder(icon, label, pending).build()
     }
 
     private fun openAppIntent(): PendingIntent {
