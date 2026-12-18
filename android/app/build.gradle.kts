@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 fun versionCodeFromName(name: String): Int {
@@ -88,6 +89,11 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
 
     implementation(libs.bundles.compose)
+
+    implementation(libs.bundles.navigation3)
+
+    implementation(libs.kotlinx.serialization.core)
+
     implementation(libs.bundles.media3)
 
     implementation(libs.androidx.core.ktx)

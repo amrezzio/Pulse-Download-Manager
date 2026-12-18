@@ -3,7 +3,6 @@
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,56 +85,77 @@ import com.pulse.downloadmanager.engine.PodcastPlayer
 import com.pulse.downloadmanager.engine.TranscriptCue
 import com.pulse.downloadmanager.engine.PodcastShow
 import com.pulse.downloadmanager.engine.TorrentEngine
+import com.pulse.downloadmanager.ui.navigation.BrowseRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun BrowseScreen() {
-    var pane by remember { mutableStateOf("hub") }
-    var playerOpen by remember { mutableStateOf(false) }
-    BackHandler(enabled = playerOpen) { playerOpen = false }
-    BackHandler(enabled = !playerOpen && pane != "hub") { pane = "hub" }
+fun BrowseScreen(
+    onNavigate: (BrowseRoute) -> Unit
+) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-            if (playerOpen) {
-                PodcastPlayerScreen(onBack = { playerOpen = false })
-            } else when (pane) {
-                "podcast" -> PodcastScreen(onBack = { pane = "hub" })
-                "manhwa" -> ManhwaScreen(onBack = { pane = "hub" })
-                "nyaa" -> NyaaScreen(onBack = { pane = "hub" })
-                else -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        PulseScreenHeader(
-                            title = stringResource(R.string.nav_browse),
-                            subtitle = stringResource(R.string.browse_subtitle)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        BrowseCard(
-                            title = stringResource(R.string.manhwa_title),
-                            icon = Icons.AutoMirrored.Filled.List,
-                            accent = MaterialTheme.colorScheme.primary
-                        ) { pane = "manhwa" }
-                        BrowseCard(
-                            title = stringResource(R.string.podcasts_title),
-                            icon = Icons.Filled.PlayArrow,
-                            accent = MaterialTheme.colorScheme.secondary
-                        ) { pane = "podcast" }
-                        BrowseCard(
-                            title = stringResource(R.string.nyaa_title),
-                            icon = Icons.Filled.Search,
-                            accent = MaterialTheme.colorScheme.tertiary
-                        ) { pane = "nyaa" }
-                    }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PulseScreenHeader(
+                    title = stringResource(R.string.nav_browse),
+                    subtitle = stringResource(R.string.browse_subtitle)
+                )
+
+                Spacer(Modifier.height(2.dp))
+
+                BrowseCard(
+                    title = stringResource(R.string.manhwa_title),
+                    icon = Icons.AutoMirrored.Filled.List,
+                    accent = MaterialTheme.colorScheme.primary
+                ) {
+                    onNavigate(BrowseRoute.Manhwa)
+                }
+
+                BrowseCard(
+                    title = stringResource(R.string.podcasts_title),
+                    icon = Icons.Filled.PlayArrow,
+                    accent = MaterialTheme.colorScheme.secondary
+                ) {
+                    onNavigate(BrowseRoute.Podcasts)
+                }
+
+                BrowseCard(
+                    title = stringResource(R.string.nyaa_title),
+                    icon = Icons.Filled.Search,
+                    accent = MaterialTheme.colorScheme.tertiary
+                ) {
+                    onNavigate(BrowseRoute.Nyaa)
                 }
             }
         }
-        if (!playerOpen) {
-            PodcastMiniBar(onOpen = { playerOpen = true })
+    }
+}
+
+@Composable
+fun BrowseDestination(
+    onOpenPlayer: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            content()
         }
+
+        PodcastMiniBar(onOpen = onOpenPlayer)
     }
 }
 
@@ -244,8 +264,7 @@ private fun PlayerPlayButton(playing: Boolean, size: androidx.compose.ui.unit.Dp
 }
 
 @Composable
-private fun PodcastPlayerScreen(onBack: () -> Unit) {
-    BackHandler { onBack() }
+fun PodcastPlayerScreen(onBack: () -> Unit) {
     val playing by PodcastPlayer.state.collectAsState()
     val url = playing.url
     Column(
@@ -455,14 +474,15 @@ private fun SearchRow(
 // ---------------- Podcasts ----------------
 
 @Composable
-private fun PodcastScreen(onBack: () -> Unit) {
+fun PodcastScreen(
+    onBack: () -> Unit,
+    onNavigate: (BrowseRoute) -> Unit
+) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var shows by remember { mutableStateOf<List<PodcastShow>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<PodcastShow?>(null) }
-    BackHandler(enabled = selected != null) { selected = null }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -474,12 +494,6 @@ private fun PodcastScreen(onBack: () -> Unit) {
         } finally {
             loading = false
         }
-    }
-
-    val show = selected
-    if (show != null) {
-        PodcastEpisodesScreen(show = show, onBack = { selected = null })
-        return
     }
 
     Column(
@@ -505,7 +519,16 @@ private fun PodcastScreen(onBack: () -> Unit) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shows, key = { it.feedUrl }) { item ->
                 PulseGlassCard(
-                    onClick = { selected = item },
+                    onClick = {
+                        onNavigate(
+                            BrowseRoute.PodcastEpisodes(
+                                title = item.title,
+                                author = item.author,
+                                feedUrl = item.feedUrl,
+                                artworkUrl = item.artworkUrl
+                            )
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(0.dp)
                 ) {
@@ -543,21 +566,26 @@ private fun PodcastScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun PodcastEpisodesScreen(show: PodcastShow, onBack: () -> Unit) {
-    BackHandler { onBack() }
+fun PodcastEpisodesScreen(
+    title: String,
+    author: String,
+    feedUrl: String,
+    artworkUrl: String?,
+    onBack: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     var chaptersEpisode by remember { mutableStateOf<PodcastEpisode?>(null) }
     var chaptersData by remember { mutableStateOf<List<PodcastChapter>>(emptyList()) }
     var transcriptEpisode by remember { mutableStateOf<PodcastEpisode?>(null) }
     var transcriptData by remember { mutableStateOf<List<TranscriptCue>>(emptyList()) }
-    var episodes by remember(show.feedUrl) { mutableStateOf<List<PodcastEpisode>>(emptyList()) }
-    var loading by remember(show.feedUrl) { mutableStateOf(true) }
-    var error by remember(show.feedUrl) { mutableStateOf<String?>(null) }
+    var episodes by remember(feedUrl) { mutableStateOf<List<PodcastEpisode>>(emptyList()) }
+    var loading by remember(feedUrl) { mutableStateOf(true) }
+    var error by remember(feedUrl) { mutableStateOf<String?>(null) }
     val playing by PodcastPlayer.state.collectAsState()
 
-    LaunchedEffect(show.feedUrl) {
+    LaunchedEffect(feedUrl) {
         try {
-            episodes = withContext(Dispatchers.IO) { PodcastEngine.episodes(show.feedUrl) }
+            episodes = withContext(Dispatchers.IO) { PodcastEngine.episodes(feedUrl) }
         } catch (e: Exception) {
             error = (e.message ?: e.javaClass.simpleName).take(300)
         } finally {
@@ -575,23 +603,23 @@ private fun PodcastEpisodesScreen(show: PodcastShow, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!show.artworkUrl.isNullOrBlank()) {
+            if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
-                        .data(show.artworkUrl)
+                        .data(artworkUrl)
                         .addHeader("User-Agent", "Mozilla/5.0 (Android) Pulse Download Manager")
                         .crossfade(true)
                         .build(),
-                    contentDescription = show.title,
+                    contentDescription = title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(show.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (show.author.isNotBlank()) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (author.isNotBlank()) {
                     Text(
-                        show.author,
+                        author,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -622,12 +650,12 @@ private fun PodcastEpisodesScreen(show: PodcastShow, onBack: () -> Unit) {
                             Text(stringResource(R.string.loading), style = MaterialTheme.typography.bodySmall)
                         }
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                            TextButton(onClick = { PodcastPlayer.toggle(episode.audioUrl, episode.title, show.artworkUrl) }) {
+                            TextButton(onClick = { PodcastPlayer.toggle(episode.audioUrl, episode.title, artworkUrl) }) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                 Text(stringResource(if (isCurrent && playing.playing) R.string.pause else R.string.play))
                             }
                             TextButton(onClick = {
-                                DownloadEngine.add(episode.audioUrl, episodeFileName(episode), 4, "Podcasts/" + show.title)
+                                DownloadEngine.add(episode.audioUrl, episodeFileName(episode), 4, "Podcasts/$title")
                             }) { Text(stringResource(R.string.download_chapter)) }
                             if (episode.chaptersUrl != null) {
                                 TextButton(onClick = {
@@ -676,7 +704,7 @@ private fun PodcastEpisodesScreen(show: PodcastShow, onBack: () -> Unit) {
                                     .fillMaxWidth()
                                     .clickable {
                                         if (playing.url != chapterEpisode.audioUrl) {
-                                            PodcastPlayer.toggle(chapterEpisode.audioUrl, chapterEpisode.title, show.artworkUrl)
+                                            PodcastPlayer.toggle(chapterEpisode.audioUrl, chapterEpisode.title, artworkUrl)
                                         }
                                         PodcastPlayer.seekTo((chapter.startSec * 1000).toLong())
                                         chaptersEpisode = null
@@ -715,7 +743,7 @@ private fun PodcastEpisodesScreen(show: PodcastShow, onBack: () -> Unit) {
                                         val ep = transcriptEpisode
                                         if (ep != null) {
                                             if (playing.url != ep.audioUrl) {
-                                                PodcastPlayer.toggle(ep.audioUrl, ep.title, show.artworkUrl)
+                                                PodcastPlayer.toggle(ep.audioUrl, ep.title, artworkUrl)
                                             }
                                             PodcastPlayer.seekTo((cue.startSec * 1000).toLong())
                                         }
@@ -762,14 +790,15 @@ private fun formatDuration(totalSeconds: Long): String {
 // ---------------- Manhwa ----------------
 
 @Composable
-private fun ManhwaScreen(onBack: () -> Unit) {
+fun ManhwaScreen(
+    onBack: () -> Unit,
+    onNavigate: (BrowseRoute) -> Unit
+) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<MangaItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<MangaItem?>(null) }
-    BackHandler(enabled = selected != null) { selected = null }
 
     fun runSearch(term: String) {
         loading = true
@@ -787,12 +816,6 @@ private fun ManhwaScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { runSearch("") }
 
-    val current = selected
-    if (current != null) {
-        MangaDetailsScreen(item = current, onBack = { selected = null })
-        return
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -804,7 +827,16 @@ private fun ManhwaScreen(onBack: () -> Unit) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items, key = { it.slug }) { item ->
                 PulseGlassCard(
-                    onClick = { selected = item },
+                    onClick = {
+                        onNavigate(
+                            BrowseRoute.MangaDetails(
+                                slug = item.slug,
+                                sourceId = item.sourceId,
+                                title = item.title,
+                                coverUrl = item.coverUrl
+                            )
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(0.dp)
                 ) {
@@ -848,26 +880,35 @@ private fun ManhwaScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun MangaDetailsScreen(item: MangaItem, onBack: () -> Unit) {
-    BackHandler { onBack() }
-    var details by remember(item.slug) { mutableStateOf<MangaDetails?>(null) }
-    var loading by remember(item.slug) { mutableStateOf(true) }
-    var error by remember(item.slug) { mutableStateOf<String?>(null) }
-    var readingIndex by remember(item.slug) { mutableStateOf(-1) }
-    val loadedDetails = details
-    if (readingIndex >= 0 && loadedDetails != null) {
-        MangaReaderScreen(
-            slug = item.slug,
-            chapters = loadedDetails.chapters,
-            initialIndex = readingIndex,
-            onBack = { readingIndex = -1 }
-        )
-        return
+fun MangaDetailsScreen(
+    slug: String,
+    sourceId: String?,
+    title: String,
+    coverUrl: String?,
+    onDetailsLoaded: (MangaDetails) -> Unit,
+    onBack: () -> Unit,
+    onNavigate: (BrowseRoute) -> Unit
+) {
+    var details by remember(slug, sourceId) {
+        mutableStateOf<MangaDetails?>(null)
+    }
+    var loading by remember(slug, sourceId) {
+        mutableStateOf(true)
+    }
+    var error by remember(slug, sourceId) {
+        mutableStateOf<String?>(null)
     }
 
-    LaunchedEffect(item.slug) {
+    LaunchedEffect(slug, sourceId) {
+        loading = true
+        error = null
+
         try {
-            details = withContext(Dispatchers.IO) { ManhwaEngine.details(item.slug, item.sourceId) }
+            val result = withContext(Dispatchers.IO) {
+                ManhwaEngine.details(slug, sourceId)
+            }
+            details = result
+            onDetailsLoaded(result)
         } catch (e: Exception) {
             error = (e.message ?: e.javaClass.simpleName).take(300)
         } finally {
@@ -879,7 +920,7 @@ private fun MangaDetailsScreen(item: MangaItem, onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PaneHeader(item.title, onBack)
+        PaneHeader(title, onBack)
         if (loading) {
             CircularProgressIndicator()
         }
@@ -893,7 +934,7 @@ private fun MangaDetailsScreen(item: MangaItem, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                val cover = current.item.coverUrl ?: item.coverUrl
+                val cover = current.item.coverUrl ?: coverUrl
                 if (!cover.isNullOrBlank()) {
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
@@ -950,7 +991,19 @@ private fun MangaDetailsScreen(item: MangaItem, onBack: () -> Unit) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(chapter.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            TextButton(onClick = { readingIndex = current.chapters.indexOf(chapter) }) { Text(stringResource(R.string.read_chapter)) }
+                            TextButton(
+                                onClick = {
+                                    onNavigate(
+                                        BrowseRoute.MangaReader(
+                                            slug = slug,
+                                            sourceId = sourceId,
+                                            initialChapterKey = chapter.key
+                                        )
+                                    )
+                                }
+                            ) {
+                                Text(stringResource(R.string.read_chapter))
+                            }
                             TextButton(
                                 onClick = { ManhwaEngine.enqueueChapter(current, chapter) }
                             ) { Text(stringResource(R.string.download_chapter)) }
@@ -963,16 +1016,29 @@ private fun MangaDetailsScreen(item: MangaItem, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MangaReaderScreen(
+fun MangaReaderScreen(
     slug: String,
-    chapters: List<com.pulse.downloadmanager.engine.MangaChapter>,
-    initialIndex: Int,
+    sourceId: String?,
+    details: MangaDetails?,
+    initialChapterKey: String,
     onBack: () -> Unit
 ) {
-    BackHandler { onBack() }
     val context = LocalContext.current
-    var chapterIndex by remember(initialIndex) { mutableStateOf(initialIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))) }
+
+    val chapters = details?.chapters.orEmpty()
+
+    val initialChapterIndex = remember(details, initialChapterKey) {
+        chapters.indexOfFirst {
+            it.key == initialChapterKey
+        }.takeIf { it >= 0 } ?: 0
+    }
+
+    var chapterIndex by remember(initialChapterKey) {
+        mutableStateOf(initialChapterIndex)
+    }
+
     val chapter = chapters.getOrNull(chapterIndex)
+
     var pages by remember(slug, chapter?.key) { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember(slug, chapter?.key) { mutableStateOf(true) }
     var error by remember(slug, chapter?.key) { mutableStateOf<String?>(null) }
@@ -1020,11 +1086,16 @@ private fun MangaReaderScreen(
                 }
             }
         }
-        if (loading) {
-            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+
+        if (details != null && loading) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator()
             }
         }
+
         if (!error.isNullOrBlank()) {
             Text(
                 error ?: "",
@@ -1107,7 +1178,7 @@ private fun MangaReaderScreen(
 // ---------------- Nyaa ----------------
 
 @Composable
-private fun NyaaScreen(onBack: () -> Unit) {
+fun NyaaScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()

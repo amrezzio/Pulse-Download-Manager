@@ -116,6 +116,14 @@ import kotlinx.coroutines.launch
 import com.pulse.downloadmanager.model.TaskItem
 import com.pulse.downloadmanager.model.TaskStatus
 import java.io.File
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import com.pulse.downloadmanager.engine.MangaDetails
+import com.pulse.downloadmanager.ui.navigation.BrowseRoute
+import com.pulse.downloadmanager.ui.navigation.PulseNavigation
+import com.pulse.downloadmanager.ui.navigation.PulseNavigator
+import com.pulse.downloadmanager.ui.navigation.PulseRoute
+import com.pulse.downloadmanager.ui.navigation.rememberPulseTopLevelBackStack
 
 private val PulseBlue = Color(0xFF2F5FD0)
 private val PulseViolet = Color(0xFF7B5CE6)
@@ -224,18 +232,181 @@ fun PulseRoot(sharedUrl: String?) {
     }
     PulseTheme(dark = dark) {
         val tasks by DownloadEngine.tasks.collectAsState()
-        var section by remember { mutableStateOf("downloads") }
-        var settingsOpen by remember { mutableStateOf(false) }
+        var mangaDetails by remember { mutableStateOf<MangaDetails?>(null) }
         var showAdd by remember { mutableStateOf(sharedUrl != null) }
         var initialUrl by remember { mutableStateOf(sharedUrl ?: "") }
         var selectedId by remember { mutableStateOf<String?>(null) }
         var deleteId by remember { mutableStateOf<String?>(null) }
 
-        // Android back should never drop the user out of the app while a
-        // panel, the settings screen or another tab is still open.
-        BackHandler(enabled = settingsOpen) { settingsOpen = false }
-        BackHandler(enabled = !settingsOpen && section != "downloads") {
-            section = "downloads"
+        val topLevelBackStack = rememberPulseTopLevelBackStack()
+
+        val navigator = remember(topLevelBackStack) {
+            PulseNavigator(topLevelBackStack)
+        }
+
+        val pulseEntryProvider = entryProvider<NavKey> {
+
+            entry<PulseRoute.Downloads> {
+                LibraryScreen(
+                    tasks = tasks,
+                    onAdd = {
+                        showAdd = true
+                        initialUrl = ""
+                    },
+                    onSettings = { navigator.navigate(PulseRoute.Settings) },
+                    onPause = { DownloadEngine.pause(it) },
+                    onResume = { DownloadEngine.resume(it) },
+                    onDelete = { deleteId = it },
+                    onDetails = { selectedId = it },
+                    onOpen = { task -> openFile(context, task) }
+                )
+            }
+
+            entry<PulseRoute.Settings> {
+                SettingsScreen(
+                    themePref = themePref,
+                    onTheme = { value ->
+                        Prefs.setTheme(context, value)
+                        themePref = value
+                    },
+                    onLanguage = { code ->
+                        Prefs.setLanguage(context, code)
+                        (context as? Activity)?.recreate()
+                    },
+                    onBack = navigator::goBack,
+                    onNavigateToAbout = {
+                        navigator.navigate(PulseRoute.AboutProject)
+                    }
+                )
+            }
+
+            entry<PulseRoute.AboutProject> {
+                AboutProjectScreen(
+                    onBack = navigator::goBack
+                )
+            }
+
+            entry<PulseRoute.Video> {
+                YoutubeScreen()
+            }
+
+            entry<PulseRoute.Torrents> {
+                TorrentScreen()
+            }
+
+            entry<PulseRoute.Ftp> {
+                FtpScreen()
+            }
+
+            entry<PulseRoute.Browse> {
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    BrowseScreen(
+                        onNavigate = navigator::navigate
+                    )
+                }
+            }
+
+            entry<BrowseRoute.Manhwa> {
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    ManhwaScreen(
+                        onBack = navigator::goBack,
+                        onNavigate = navigator::navigate
+                    )
+                }
+            }
+
+            entry<BrowseRoute.MangaDetails> { route ->
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    MangaDetailsScreen(
+                        slug = route.slug,
+                        sourceId = route.sourceId,
+                        title = route.title,
+                        coverUrl = route.coverUrl,
+                        onDetailsLoaded = { mangaDetails = it },
+                        onBack = navigator::goBack,
+                        onNavigate = navigator::navigate
+                    )
+                }
+            }
+
+            entry<BrowseRoute.MangaReader> { route ->
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    MangaReaderScreen(
+                        slug = route.slug,
+                        sourceId = route.sourceId,
+                        details = mangaDetails,
+                        initialChapterKey = route.initialChapterKey,
+                        onBack = navigator::goBack
+                    )
+                }
+            }
+
+            entry<BrowseRoute.Podcasts> {
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    PodcastScreen(
+                        onBack = navigator::goBack,
+                        onNavigate = navigator::navigate
+                    )
+                }
+            }
+
+            entry<BrowseRoute.PodcastEpisodes> { route ->
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    PodcastEpisodesScreen(
+                        title = route.title,
+                        author = route.author,
+                        feedUrl = route.feedUrl,
+                        artworkUrl = route.artworkUrl,
+                        onBack = navigator::goBack
+                    )
+                }
+            }
+
+            entry<BrowseRoute.PodcastPlayer> {
+                PodcastPlayerScreen(
+                    onBack = navigator::goBack
+                )
+            }
+
+            entry<BrowseRoute.Nyaa> {
+                BrowseDestination(
+                    onOpenPlayer = {
+                        navigator.navigate(BrowseRoute.PodcastPlayer)
+                    }
+                ) {
+                    NyaaScreen(
+                        onBack = navigator::goBack
+                    )
+                }
+            }
+
+            entry<PulseRoute.Share> {
+                ShareScreen()
+            }
         }
 
         // Re-open the add dialog when a new share intent arrives.
@@ -357,7 +528,12 @@ fun PulseRoot(sharedUrl: String?) {
         LaunchedEffect(Unit) {
             while (true) {
                 delay(3000)
-                if (resumed && Prefs.clipboardWatch(context) && !showAdd && !settingsOpen) {
+                if (
+                    resumed &&
+                    Prefs.clipboardWatch(context) &&
+                    !showAdd &&
+                    topLevelBackStack.currentTopLevelRoute != PulseRoute.Settings
+                ) {
                     val txt = clipboard.getText()?.text?.trim().orEmpty()
                     val url = txt.substringBefore(' ').trim()
                     if ((url.startsWith("http://") || url.startsWith("https://")) && url != lastClip) {
@@ -369,49 +545,25 @@ fun PulseRoot(sharedUrl: String?) {
             }
         }
 
-        if (settingsOpen) {
-            SettingsScreen(
-                themePref = themePref,
-                onTheme = { value ->
-                    Prefs.setTheme(context, value)
-                    themePref = value
-                },
-                onLanguage = { code ->
-                    Prefs.setLanguage(context, code)
-                    (context as? Activity)?.recreate()
-                },
-                onBack = { settingsOpen = false }
-            )
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                ) {
-                    when (section) {
-                        "video" -> YoutubeScreen()
-                        "torrents" -> TorrentScreen()
-                        "ftp" -> FtpScreen()
-                        "browse" -> BrowseScreen()
-                        "share" -> ShareScreen()
-                        else -> LibraryScreen(
-                            tasks = tasks,
-                            onAdd = {
-                                showAdd = true
-                                initialUrl = ""
-                            },
-                            onSettings = { settingsOpen = true },
-                            onPause = { DownloadEngine.pause(it) },
-                            onResume = { DownloadEngine.resume(it) },
-                            onDelete = { deleteId = it },
-                            onDetails = { selectedId = it },
-                            onOpen = { task -> openFile(context, task) }
-                        )
-                    }
-                }
-                PulseBottomBar(section = section, onSelect = { section = it })
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                PulseNavigation(
+                    state = topLevelBackStack,
+                    navigator = navigator,
+                    entryProvider = pulseEntryProvider
+                )
+            }
+
+            if (topLevelBackStack.currentTopLevelRoute != PulseRoute.Settings) {
+                PulseBottomBar(
+                    selectedRoute = topLevelBackStack.currentTopLevelRoute,
+                    onSelect = navigator::navigate
+                )
             }
         }
 
@@ -500,22 +652,51 @@ private val ShareSwapIcon: ImageVector by lazy {
 }
 
 private data class PulseNavItem(
-    val id: String,
+    val route: PulseRoute,
     val label: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector
 )
 
 @Composable
-private fun PulseBottomBar(section: String, onSelect: (String) -> Unit) {
+private fun PulseBottomBar(
+    selectedRoute: PulseRoute,
+    onSelect: (PulseRoute) -> Unit
+) {
     val items = listOf(
-        PulseNavItem("downloads", stringResource(R.string.nav_downloads), Icons.AutoMirrored.Filled.List),
-        PulseNavItem("video", stringResource(R.string.nav_video), Icons.Filled.PlayArrow),
-        PulseNavItem("torrents", stringResource(R.string.nav_torrents), Icons.Filled.Share),
-        PulseNavItem("ftp", stringResource(R.string.nav_ftp), Icons.AutoMirrored.Filled.Send),
-        PulseNavItem("browse", stringResource(R.string.nav_browse), Icons.Filled.Search),
-        PulseNavItem("share", stringResource(R.string.nav_share), ShareSwapIcon)
+        PulseNavItem(
+            PulseRoute.Downloads,
+            stringResource(R.string.nav_downloads),
+            Icons.AutoMirrored.Filled.List
+        ),
+        PulseNavItem(
+            PulseRoute.Video,
+            stringResource(R.string.nav_video),
+            Icons.Filled.PlayArrow
+        ),
+        PulseNavItem(
+            PulseRoute.Torrents,
+            stringResource(R.string.nav_torrents),
+            Icons.Filled.Share
+        ),
+        PulseNavItem(
+            PulseRoute.Ftp,
+            stringResource(R.string.nav_ftp),
+            Icons.AutoMirrored.Filled.Send
+        ),
+        PulseNavItem(
+            PulseRoute.Browse,
+            stringResource(R.string.nav_browse),
+            Icons.Filled.Search
+        ),
+        PulseNavItem(
+            PulseRoute.Share,
+            stringResource(R.string.nav_share),
+            ShareSwapIcon
+        )
     )
+
     val shape = RoundedCornerShape(28.dp)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -532,23 +713,32 @@ private fun PulseBottomBar(section: String, onSelect: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
-                val selected = section == item.id
+                val selected = selectedRoute == item.route
+
                 val pill by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else Color.Transparent,
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    } else {
+                        Color.Transparent
+                    },
                     label = "nav-pill"
                 )
+
                 val tint by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     label = "nav-tint"
                 )
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(21.dp))
                         .background(pill)
-                        .clickable { onSelect(item.id) }
+                        .clickable { onSelect(item.route) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -559,11 +749,16 @@ private fun PulseBottomBar(section: String, onSelect: (String) -> Unit) {
                         modifier = Modifier.size(21.dp),
                         tint = tint
                     )
+
                     Text(
                         text = item.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = tint,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (selected) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Medium
+                        },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -1036,9 +1231,9 @@ private fun SettingsScreen(
     themePref: String,
     onTheme: (String) -> Unit,
     onLanguage: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToAbout: () -> Unit
 ) {
-    BackHandler { onBack() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tasks by DownloadEngine.tasks.collectAsState()
@@ -1062,7 +1257,6 @@ private fun SettingsScreen(
     var ytAutoCheck by remember { mutableStateOf(Prefs.ytDlpAutoCheck(context)) }
     var seedRatioTenths by remember { mutableStateOf(Prefs.torrentSeedRatioTenths(context)) }
     var locationTick by remember { mutableStateOf(0) }
-    var showAbout by remember { mutableStateOf(false) }
     val locationLabel = remember(locationTick) { Storage.locationLabel(context) }
     val hasCustomTree = remember(locationTick) { Storage.hasCustomTree(context) }
     val updateState by Updater.state.collectAsState()
@@ -1088,10 +1282,6 @@ private fun SettingsScreen(
         }
     }
     val systemLabel = stringResource(R.string.theme_system)
-    if (showAbout) {
-        AboutProjectScreen(onBack = { showAbout = false })
-        return
-    }
     val speedOptions = listOf(0, 128, 256, 512, 1024, 2048, 5120, 10240, 25600)
 
     Column(
@@ -1355,7 +1545,9 @@ private fun SettingsScreen(
                 "${stringResource(R.string.app_version)}: ${Updater.currentVersion()}",
                 style = MaterialTheme.typography.bodyMedium
             )
-            TextButton(onClick = { showAbout = true }) { Text(stringResource(R.string.about_project)) }
+            TextButton(onClick = { onNavigateToAbout() }) {
+                Text(stringResource(R.string.about_project))
+            }
             SettingsSwitch(stringResource(R.string.auto_check_updates), autoUpdate) { value ->
                 autoUpdate = value
                 Prefs.setAutoCheckUpdates(context, value)
@@ -1495,7 +1687,6 @@ private val donationWallets = listOf(
 
 @Composable
 private fun AboutProjectScreen(onBack: () -> Unit) {
-    BackHandler { onBack() }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     Column(
