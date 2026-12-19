@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.hilt.android)
+    alias(libs.plugins.ksp)
 }
 
 fun versionCodeFromName(name: String): Int {
@@ -113,6 +115,11 @@ dependencies {
 
     implementation(libs.libtorrent4j.arm64)
     implementation(libs.libtorrent4j.x8664)
+
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+
+    ksp(libs.kotlin.metadata.jvm)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -7,8 +7,10 @@ import com.pulse.downloadmanager.engine.PodcastPlayer
 import com.pulse.downloadmanager.engine.TorrentEngine
 import com.pulse.downloadmanager.engine.YoutubeEngine
 import com.pulse.downloadmanager.ui.Prefs
+import dagger.hilt.android.HiltAndroidApp
 import java.net.URI
 
+@HiltAndroidApp
 class PulseApp : Application() {
     override fun onCreate() {
         super.onCreate()
