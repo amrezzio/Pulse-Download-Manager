@@ -21,7 +21,7 @@ class StorageRepository @Inject constructor(
         return Storage.hasCustomTree(context)
     }
 
-    fun setCustomTree(uri: Uri?) {
+    fun updateCustomTree(uri: Uri?) {
         Storage.setCustomTree(context, uri)
     }
 

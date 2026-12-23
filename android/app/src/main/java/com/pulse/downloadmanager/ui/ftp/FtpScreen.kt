@@ -1,7 +1,6 @@
-package com.pulse.downloadmanager.ui
+package com.pulse.downloadmanager.ui.ftp
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,71 +22,41 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.pulse.downloadmanager.R
-import com.pulse.downloadmanager.engine.FtpConnection
-import com.pulse.downloadmanager.engine.FtpEngine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.pulse.downloadmanager.ui.components.PulseGlassCard
+import com.pulse.downloadmanager.ui.components.PulseScreenHeader
+import com.pulse.downloadmanager.ui.utils.formatBytes
 
 @Composable
-fun FtpScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("21") }
-    var user by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var tls by remember { mutableStateOf(false) }
-    var conn by remember { mutableStateOf<FtpConnection?>(null) }
-    var path by remember { mutableStateOf("/") }
-    var entries by remember { mutableStateOf<List<com.pulse.downloadmanager.engine.FtpEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+fun FtpScreen(
+    viewModel: FtpViewModel = hiltViewModel()
+) {
+    val host = viewModel.host
+    val port = viewModel.port
+    val user = viewModel.username
+    val password = viewModel.password
+    val tls = viewModel.useFtps
+    val conn = viewModel.connection
+    val path = viewModel.path
+    val entries = viewModel.entries
+    val loading = viewModel.loading
+    val error = viewModel.error
 
-    fun load(connection: FtpConnection, target: String) {
-        loading = true
-        error = null
-        scope.launch {
-            try {
-                entries = withContext(Dispatchers.IO) { FtpEngine.list(connection, target) }
-                path = target
-            } catch (e: Exception) {
-                error = (e.message ?: e.javaClass.simpleName).take(300)
-            } finally {
-                loading = false
-            }
-        }
-    }
-
-    val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val active = conn ?: return@rememberLauncherForActivityResult
+    val uploadLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
         if (uri != null) {
-            var displayName = "upload.bin"
-            var size = -1L
-            try {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        displayName = cursor.getString(0) ?: displayName
-                        size = if (cursor.isNull(1)) -1L else cursor.getLong(1)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-            val remote = joinPath(path, displayName)
-            FtpEngine.startUpload(active, remote, uri, displayName, size)
+            viewModel.startUpload(
+                localUri = uri,
+                remoteDirectory = path
+            )
         }
     }
 
@@ -104,7 +73,7 @@ fun FtpScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = host,
-                        onValueChange = { host = it },
+                        onValueChange = viewModel::updateHost,
                         label = { Text(stringResource(R.string.ftp_host)) },
                         singleLine = true,
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -112,7 +81,7 @@ fun FtpScreen() {
                     )
                     OutlinedTextField(
                         value = port,
-                        onValueChange = { port = it.filter { c -> c.isDigit() } },
+                        onValueChange = viewModel::updatePort,
                         label = { Text(stringResource(R.string.ftp_port)) },
                         singleLine = true,
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -122,7 +91,7 @@ fun FtpScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = user,
-                        onValueChange = { user = it },
+                        onValueChange = viewModel::updateUsername,
                         label = { Text(stringResource(R.string.ftp_username)) },
                         singleLine = true,
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -130,7 +99,7 @@ fun FtpScreen() {
                     )
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = viewModel::updatePassword,
                         label = { Text(stringResource(R.string.ftp_password)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -139,30 +108,21 @@ fun FtpScreen() {
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = tls, onCheckedChange = { tls = it })
+                    Checkbox(
+                        checked = tls,
+                        onCheckedChange = viewModel::updateUseFtps
+                    )
                     Text(stringResource(R.string.ftp_tls))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = host.trim().isNotBlank() && !loading,
-                        onClick = {
-                            val connection = FtpConnection(
-                                host = host.trim(),
-                                port = port.toIntOrNull() ?: if (tls) 990 else 21,
-                                user = user.trim().ifBlank { "anonymous" },
-                                password = password,
-                                tls = tls
-                            )
-                            conn = connection
-                            load(connection, "/")
-                        }
+                        onClick = viewModel::connect
                     ) { Text(stringResource(R.string.ftp_connect)) }
                     if (conn != null) {
-                        TextButton(onClick = {
-                            conn = null
-                            entries = emptyList()
-                            path = "/"
-                        }) { Text(stringResource(R.string.ftp_disconnect)) }
+                        TextButton(onClick = viewModel::disconnect) {
+                            Text(stringResource(R.string.ftp_disconnect))
+                        }
                     }
                 }
             }
@@ -175,7 +135,11 @@ fun FtpScreen() {
             Text(path, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (path != "/") {
-                    TextButton(onClick = { load(active, parentPath(path)) }) { Text("..") }
+                    TextButton(
+                        onClick = { viewModel.load(parentPath(path)) }
+                    ) {
+                        Text("..")
+                    }
                 }
                 TextButton(onClick = { uploadLauncher.launch(arrayOf("*/*")) }) {
                     Text(stringResource(R.string.ftp_upload_file))
@@ -191,9 +155,9 @@ fun FtpScreen() {
                             .fillMaxWidth()
                             .clickable {
                                 if (entry.isDirectory) {
-                                    load(active, joinPath(path, entry.name))
+                                    viewModel.load(joinPath(path, entry.name))
                                 } else {
-                                    FtpEngine.startDownload(active, joinPath(path, entry.name))
+                                    viewModel.startDownload(joinPath(path, entry.name))
                                 }
                             }
                             .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -208,7 +172,7 @@ fun FtpScreen() {
                             )
                             if (!entry.isDirectory) {
                                 Text(
-                                    fmtBytes(entry.size.coerceAtLeast(0L)),
+                                    formatBytes(entry.size.coerceAtLeast(0L)),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -223,13 +187,4 @@ fun FtpScreen() {
         }
         Spacer(Modifier.height(4.dp))
     }
-}
-
-private fun joinPath(parent: String, name: String): String =
-    if (parent.endsWith("/")) "$parent$name" else "$parent/$name"
-
-private fun parentPath(path: String): String {
-    val trimmed = path.trimEnd('/')
-    val idx = trimmed.lastIndexOf('/')
-    return if (idx <= 0) "/" else trimmed.substring(0, idx)
 }

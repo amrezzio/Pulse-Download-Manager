@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import com.pulse.downloadmanager.ui.PulseBackdrop
+import com.pulse.downloadmanager.ui.components.PulseBackdrop
 
 private fun Context.findActivity(): Activity? {
     var current: Context? = this

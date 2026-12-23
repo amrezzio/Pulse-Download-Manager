@@ -2,6 +2,7 @@ package com.pulse.downloadmanager.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -16,7 +17,8 @@ fun PulseNavigation(
 ) {
     val decoratedEntries = state.backStacks.mapValues { [_, backStack] ->
         val decorators = listOf(
-            rememberSaveableStateHolderNavEntryDecorator<NavKey>()
+            rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
+            rememberViewModelStoreNavEntryDecorator<NavKey>()
         )
 
         rememberDecoratedNavEntries(

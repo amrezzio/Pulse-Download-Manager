@@ -1,4 +1,4 @@
-package com.pulse.downloadmanager.ui
+package com.pulse.downloadmanager.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,6 +90,20 @@ fun rememberPulseGlassPalette(): PulseGlassPalette {
             )
         }
     }
+}
+
+/** Kept for the few surfaces that cannot use the glass modifier directly. */
+@Composable
+fun pulseGlassColor(): Color {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.58f)
+}
+
+@Composable
+fun pulseGlassBorderColor(): Color {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (dark) Color.White.copy(alpha = 0.18f)
+    else Color.White.copy(alpha = 0.80f)
 }
 
 /**
@@ -191,7 +206,7 @@ fun PulseScreenHeader(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).statusBarsPadding(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {

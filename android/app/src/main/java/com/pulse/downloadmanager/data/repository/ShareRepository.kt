@@ -5,9 +5,16 @@ import android.net.Uri
 import com.pulse.downloadmanager.engine.PulseShare
 import com.pulse.downloadmanager.engine.ShareUiState
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class ShareLocalFileMetadata(
+    val fileName: String,
+    val size: Long
+)
 
 @Singleton
 class ShareRepository @Inject constructor(
@@ -37,19 +44,23 @@ class ShareRepository @Inject constructor(
         PulseShare.setAlias(alias)
     }
 
-    fun displayName(uri: Uri): String {
-        return PulseShare.displayName(context, uri)
-    }
-
-    fun uriSize(uri: Uri): Long {
-        return PulseShare.uriSize(context, uri)
+    suspend fun readFileMetadata(
+        uri: Uri
+    ): ShareLocalFileMetadata = withContext(Dispatchers.IO) {
+        ShareLocalFileMetadata(
+            fileName = PulseShare.displayName(context, uri),
+            size = PulseShare.uriSize(context, uri)
+        )
     }
 
     suspend fun sendFiles(
         deviceId: String,
         uris: List<Uri>
-    ) {
-        PulseShare.sendFiles(deviceId, uris)
+    ) = withContext(Dispatchers.IO) {
+        PulseShare.sendFiles(
+            deviceId = deviceId,
+            uris = uris
+        )
     }
 
     fun cancelTransfer(transferId: String) {
@@ -60,6 +71,9 @@ class ShareRepository @Inject constructor(
         promptId: String,
         accept: Boolean
     ): Boolean {
-        return PulseShare.respond(promptId, accept)
+        return PulseShare.respond(
+            promptId = promptId,
+            accept = accept
+        )
     }
 }

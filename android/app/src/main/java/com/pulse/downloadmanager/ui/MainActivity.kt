@@ -10,11 +10,32 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import dagger.hilt.android.AndroidEntryPoint
 import java.util.Locale
+import java.util.UUID
 
+data class SharedTextEvent(
+    val id: String,
+    val text: String
+)
+
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val ACTION_OPEN_SHARED_TEXT =
+            "com.pulse.downloadmanager.action.OPEN_SHARED_TEXT"
+
+        const val EXTRA_SHARED_TEXT =
+            "com.pulse.downloadmanager.extra.SHARED_TEXT"
+    }
+
+    private var sharedTextEvent by mutableStateOf<SharedTextEvent?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(PulseLocale.wrap(newBase))
@@ -22,24 +43,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         enableEdgeToEdge()
         requestNotificationPermission()
-        val shared = sharedUrl(intent)
+
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
+
         setContent {
-            PulseRoot(sharedUrl = shared)
+            PulseRoot(
+                sharedTextEvent = sharedTextEvent
+            )
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+
         setIntent(intent)
-        recreate()
+        handleIncomingIntent(intent)
     }
 
-    private fun sharedUrl(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_SEND) return null
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
-        return extractLinks(text).joinToString("\n").ifEmpty { null }
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action != ACTION_OPEN_SHARED_TEXT) return
+
+        val text = intent
+            .getStringExtra(EXTRA_SHARED_TEXT)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+
+        sharedTextEvent = SharedTextEvent(
+            id = UUID.randomUUID().toString(),
+            text = text
+        )
     }
 
     private fun requestNotificationPermission() {
@@ -48,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
+
             if (!storageGranted) {
                 ActivityCompat.requestPermissions(
                     this,
@@ -56,25 +95,36 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
         if (Build.VERSION.SDK_INT >= 33) {
             val granted = ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
+
             if (!granted) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    7
+                )
             }
         }
     }
 }
 
 object PulseLocale {
+
     fun wrap(context: Context): Context {
         val lang = Prefs.language(context)
+
         if (lang.isBlank()) return context
+
         val locale = Locale.forLanguageTag(lang)
         val config = Configuration(context.resources.configuration)
+
         config.setLocale(locale)
+
         return context.createConfigurationContext(config)
     }
 }

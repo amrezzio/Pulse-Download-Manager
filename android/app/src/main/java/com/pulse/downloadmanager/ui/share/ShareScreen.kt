@@ -1,7 +1,6 @@
-package com.pulse.downloadmanager.ui
+package com.pulse.downloadmanager.ui.share
 
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,29 +12,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,71 +35,74 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulse.downloadmanager.R
-import com.pulse.downloadmanager.engine.PulseShare
-import com.pulse.downloadmanager.engine.ShareTransfer
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.util.Locale
-
-private data class PendingShareFile(val uri: Uri, val name: String, val size: Long)
-
-private fun formatShareBytes(value: Long): String {
-    if (value < 1024) return "$value B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var v = value.toDouble()
-    var unit = -1
-    while (v >= 1024 && unit < units.lastIndex) {
-        v /= 1024
-        unit++
-    }
-    return String.format(Locale.US, "%.1f %s", v, units[unit])
-}
-
-private fun shareStatusLabel(status: String, direction: String): String = status
+import com.pulse.downloadmanager.ui.components.PulseGlassCard
+import com.pulse.downloadmanager.ui.components.PulseScreenHeader
 
 @Composable
-fun ShareScreen() {
+fun ShareScreen(
+    viewModel: ShareViewModel
+) {
     val context = LocalContext.current
-    val state by PulseShare.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<List<PendingShareFile>>(emptyList()) }
-    var aliasDraft by remember { mutableStateOf(PulseShare.currentAlias()) }
-    var manualIp by remember { mutableStateOf("") }
-    var probing by remember { mutableStateOf(false) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val pending = viewModel.pendingFiles
+    val aliasDraft = viewModel.aliasDraft
+    val manualIp = viewModel.manualIp
+    val probing = viewModel.probing
 
     val pickFiles = stringResource(R.string.share_pick_first)
     val deviceFound = stringResource(R.string.share_device_found)
     val deviceNotFound = stringResource(R.string.share_device_not_found)
     val openFailed = stringResource(R.string.share_open_failed)
 
+    LaunchedEffect(viewModel.probeResult) {
+        val result = viewModel.probeResult ?: return@LaunchedEffect
+
+        Toast.makeText(
+            context,
+            if (result) deviceFound else deviceNotFound,
+            Toast.LENGTH_SHORT
+        ).show()
+
+        viewModel.consumeProbeResult()
+    }
+
+    LaunchedEffect(viewModel.operationError) {
+        val message = viewModel.operationError
+            ?: return@LaunchedEffect
+
+        Toast.makeText(
+            context,
+            message.ifBlank { openFailed },
+            Toast.LENGTH_LONG
+        ).show()
+
+        viewModel.consumeOperationError()
+    }
+
+    DisposableEffect(viewModel) {
+        viewModel.startDiscovery()
+
+        onDispose {
+            viewModel.stopDiscovery()
+        }
+    }
+
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val picked = uris.map { uri ->
+            uris.forEach { uri ->
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }
-                PendingShareFile(
-                    uri = uri,
-                    name = PulseShare.displayName(context, uri),
-                    size = PulseShare.uriSize(context, uri)
-                )
             }
-            pending = (pending + picked).distinctBy { it.uri.toString() }
-        }
-    }
 
-    LaunchedEffect(Unit) {
-        PulseShare.discoverNow()
-        while (true) {
-            delay(4000)
-            PulseShare.discoverNow()
+            viewModel.addFiles(uris)
         }
     }
 
@@ -160,14 +154,14 @@ fun ShareScreen() {
             ) {
                 OutlinedTextField(
                     value = aliasDraft,
-                    onValueChange = { aliasDraft = it },
+                    onValueChange = viewModel::updateAliasDraft,
                     label = { Text(stringResource(R.string.share_device_name)) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f)
                 )
                 Button(
-                    onClick = { PulseShare.setAlias(aliasDraft) },
+                    onClick = viewModel::saveAlias,
                     shape = RoundedCornerShape(16.dp)
                 ) { Text(stringResource(R.string.share_save)) }
             }
@@ -194,7 +188,7 @@ fun ShareScreen() {
                     modifier = Modifier.weight(1f)
                 )
                 if (pending.isNotEmpty()) {
-                    TextButton(onClick = { pending = emptyList() }) {
+                    TextButton(onClick = viewModel::clearPendingFiles) {
                         Text(stringResource(R.string.share_clear))
                     }
                 }
@@ -236,9 +230,11 @@ fun ShareScreen() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        TextButton(onClick = {
-                            pending = pending.filter { it.uri != file.uri }
-                        }) { Text(stringResource(R.string.share_remove)) }
+                        TextButton(
+                            onClick = {
+                                viewModel.removePendingFile(file.uri)
+                            }
+                        ) { Text(stringResource(R.string.share_remove)) }
                     }
                 }
             }
@@ -256,7 +252,7 @@ fun ShareScreen() {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { PulseShare.discoverNow() }) {
+                TextButton(onClick = viewModel::discoverNow) {
                     Text(stringResource(R.string.share_refresh))
                 }
             }
@@ -281,21 +277,7 @@ fun ShareScreen() {
                             if (pending.isEmpty()) {
                                 Toast.makeText(context, pickFiles, Toast.LENGTH_SHORT).show()
                             } else {
-                                val uris = pending.map { it.uri }
-                                pending = emptyList()
-                                scope.launch {
-                                    try {
-                                        PulseShare.sendFiles(device.id, uris)
-                                    } catch (e: CancellationException) {
-                                        // Cancellation is reflected in transfer state.
-                                    } catch (e: Exception) {
-                                        Toast.makeText(
-                                            context,
-                                            e.message ?: openFailed,
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
+                                viewModel.sendFiles(device)
                             }
                         },
                         contentPadding = PaddingValues(12.dp)
@@ -344,7 +326,7 @@ fun ShareScreen() {
             ) {
                 OutlinedTextField(
                     value = manualIp,
-                    onValueChange = { manualIp = it },
+                    onValueChange = viewModel::updateManualIp,
                     label = { Text(stringResource(R.string.share_manual_ip)) },
                     placeholder = { Text("192.168.1.20") },
                     singleLine = true,
@@ -353,24 +335,7 @@ fun ShareScreen() {
                 )
                 Button(
                     enabled = manualIp.isNotBlank() && !probing,
-                    onClick = {
-                        probing = true
-                        val ip = manualIp
-                        scope.launch {
-                            val ok = try {
-                                PulseShare.probeIp(ip)
-                            } catch (e: Exception) {
-                                false
-                            }
-                            probing = false
-                            Toast.makeText(
-                                context,
-                                if (ok) deviceFound else deviceNotFound,
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            if (ok) manualIp = ""
-                        }
-                    },
+                    onClick = viewModel::probeManualIp,
                     shape = RoundedCornerShape(16.dp)
                 ) { Text(stringResource(R.string.share_add)) }
             }
@@ -391,7 +356,9 @@ fun ShareScreen() {
             state.transfers.forEach { transfer ->
                 ShareTransferRow(
                     transfer = transfer,
-                    onCancel = { PulseShare.cancelTransfer(transfer.id) },
+                    onCancel = {
+                        viewModel.cancelTransfer(transfer.id)
+                    },
                     onOpen = null
                 )
             }
@@ -458,142 +425,4 @@ fun ShareScreen() {
             }
         }
     }
-}
-
-@Composable
-private fun shareStatusText(status: String, direction: String): String {
-    return when (status) {
-        "preparing" -> stringResource(R.string.share_preparing)
-        "waiting" -> stringResource(R.string.share_waiting)
-        "transferring" -> stringResource(
-            if (direction == "send") R.string.share_sending else R.string.share_receiving
-        )
-        "completed" -> stringResource(R.string.share_completed)
-        "failed" -> stringResource(R.string.share_failed)
-        "rejected" -> stringResource(R.string.share_rejected)
-        "canceled" -> stringResource(R.string.share_canceled)
-        else -> shareStatusLabel(status, direction)
-    }
-}
-
-@Composable
-private fun ShareTransferRow(
-    transfer: ShareTransfer,
-    onCancel: () -> Unit,
-    onOpen: (() -> Unit)?
-) {
-    PulseGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        onClick = onOpen,
-        contentPadding = PaddingValues(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                transfer.fileNames.joinToString(", "),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                "${formatShareBytes(transfer.doneBytes)} / ${formatShareBytes(transfer.totalSize)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LinearProgressIndicator(
-            progress = { transfer.progress },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "${transfer.peerAlias} · ${shareStatusText(transfer.status, transfer.direction)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onCancel) {
-                Text(stringResource(R.string.share_cancel))
-            }
-        }
-    }
-}
-
-private fun openPublishedFile(context: android.content.Context, path: String, failureMessage: String) {
-    try {
-        val uri = Uri.parse(path)
-        val type = context.contentResolver.getType(uri) ?: "application/octet-stream"
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, type)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        Toast.makeText(context, failureMessage, Toast.LENGTH_LONG).show()
-    }
-}
-
-/** Global prompt shown on every tab while a peer waits to send files. */
-@Composable
-fun ShareIncomingDialog() {
-    val state by PulseShare.state.collectAsState()
-    val incoming = state.incoming ?: return
-    AlertDialog(
-        onDismissRequest = { PulseShare.respond(incoming.promptId, false) },
-        title = { Text(stringResource(R.string.share_incoming_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.share_incoming_from, incoming.fromAlias)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    incoming.files.forEach { file ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                file.fileName,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                formatShareBytes(file.size),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "${stringResource(R.string.share_total)}: ${formatShareBytes(incoming.totalSize)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { PulseShare.respond(incoming.promptId, true) }) {
-                Text(stringResource(R.string.share_accept))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { PulseShare.respond(incoming.promptId, false) }) {
-                Text(stringResource(R.string.share_reject))
-            }
-        }
-    )
 }

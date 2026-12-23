@@ -93,6 +93,8 @@ dependencies {
     implementation(libs.bundles.compose)
 
     implementation(libs.bundles.navigation3)
+    implementation(libs.bundles.lifecycle)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
 
     implementation(libs.kotlinx.serialization.core)
 

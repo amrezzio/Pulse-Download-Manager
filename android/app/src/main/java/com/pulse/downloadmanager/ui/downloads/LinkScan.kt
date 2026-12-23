@@ -1,4 +1,4 @@
-package com.pulse.downloadmanager.ui
+package com.pulse.downloadmanager.ui.downloads
 
 /** Maximum number of links taken from one clipboard entry or share intent. */
 private const val MAX_LINKS = 50
@@ -10,7 +10,7 @@ private val LINK_PATTERN = Regex("""https?://[^\s<>"'`]+""", RegexOption.IGNORE_
  * one link per line or several links separated by spaces, and share sheets may
  * include a title next to the link. Duplicates are dropped in input order.
  */
-fun extractLinks(raw: String): List<String> {
+internal fun extractLinks(raw: String): List<String> {
     if (raw.isBlank()) return emptyList()
     val links = LinkedHashSet<String>()
     for (match in LINK_PATTERN.findAll(raw)) {
